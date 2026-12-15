@@ -6,6 +6,14 @@ import streamlit as st
 
 DELETE_PASSWORD = "ADMINPERMITDELETE"
 RESET_PASSWORD = "ADMINPERMITRESET"
+MAIN_CATEGORIES = ["Drinks", "Pastries"]
+# Size rule: recipes are saved for 12oz; other sizes scale automatically
+SIZE_RULE = {"8oz Small": 8 / 12, "12oz Medium": 1.0, "16oz Large": 16 / 12}
+SIZES = list(SIZE_RULE)
+
+
+def _size_amounts(base, unit):
+    return ", ".join(f"{size}: {round(base * m, 2):g} {unit}" for size, m in SIZE_RULE.items())
 
 
 def _ensure_image_column(get_conn):
@@ -18,6 +26,38 @@ def _ensure_image_column(get_conn):
                 conn.execute(sql)
             except sqlite3.OperationalError:
                 pass
+
+
+def ensure_category_schema(get_conn):
+    with get_conn() as conn:
+        try:
+            conn.execute("ALTER TABLE categories ADD COLUMN main_category TEXT DEFAULT 'Pastries'")
+        except sqlite3.OperationalError:
+            pass  # already upgraded
+        else:
+            # Runs only once: move your existing drink categories under Drinks
+            conn.execute(
+                """UPDATE categories SET main_category='Drinks'
+                   WHERE category_name LIKE '%soda%' OR category_name LIKE '%coffee%'"""
+            )
+            if not conn.execute(
+                "SELECT 1 FROM categories WHERE main_category='Pastries' AND category_name<>'Archived'"
+            ).fetchone():
+                conn.execute(
+                    """INSERT OR IGNORE INTO categories(category_name,description,main_category)
+                       VALUES('Pastries','','Pastries')"""
+                )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS product_sizes(
+                   product_id INTEGER, size_name TEXT, price REAL,
+                   PRIMARY KEY(product_id, size_name))"""
+        )
+        for old, new in zip(("Small", "Medium", "Large"), SIZES):
+            conn.execute("UPDATE product_sizes SET size_name=? WHERE size_name=?", (new, old))
+        conn.execute(
+            """CREATE TRIGGER IF NOT EXISTS remove_product_sizes AFTER DELETE ON products
+               BEGIN DELETE FROM product_sizes WHERE product_id=OLD.product_id; END"""
+        )
 
 
 def _save_uploaded_image(uploaded_file, link_text):
@@ -53,6 +93,152 @@ def _delete_product(get_conn, product_id):
             conn.execute("DELETE FROM products WHERE product_id=?", (product_id,))
 
 
+def _render_category_panel(current_user_id, get_conn, log_activity):
+    st.subheader("Add Sub-category")
+    main = st.radio("Main category", MAIN_CATEGORIES, horizontal=True, key="new_main_category")
+    name = st.text_input("Sub-category name", key="new_category_name")
+    desc = st.text_input("Category description", key="new_category_desc")
+    if st.button("Save Category", type="primary"):
+        if not name.strip() or name.strip().lower() == "archived":
+            st.warning("Enter a different category name.")
+        else:
+            try:
+                with get_conn() as conn:
+                    conn.execute(
+                        "INSERT INTO categories(category_name,description,main_category) VALUES(?,?,?)",
+                        (name.strip(), desc.strip(), main),
+                    )
+                log_activity(current_user_id, "Added Category", f"{main}: {name.strip()}")
+                _flash("Category saved.")
+            except sqlite3.IntegrityError:
+                st.error("That category already exists.")
+
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT c.category_id, c.category_name, c.main_category, COUNT(p.product_id) AS item_count
+               FROM categories c
+               LEFT JOIN products p ON p.category_id=c.category_id AND p.is_deleted=0
+               WHERE c.category_name<>'Archived'
+               GROUP BY c.category_id ORDER BY c.main_category, c.category_name"""
+        ).fetchall()
+    if not rows:
+        return
+    by_id = {r["category_id"]: r for r in rows}
+
+    with st.expander("✏️ Edit Category Name"):
+        cid = st.selectbox(
+            "Category to edit",
+            list(by_id),
+            format_func=lambda i: f'{by_id[i]["main_category"]} › {by_id[i]["category_name"]}',
+        )
+        row = by_id[cid]
+        new_name = st.text_input("New category name", row["category_name"], key=f"rename_cat_{cid}")
+        new_main = st.selectbox(
+            "Belongs under",
+            MAIN_CATEGORIES,
+            index=MAIN_CATEGORIES.index(row["main_category"]) if row["main_category"] in MAIN_CATEGORIES else 0,
+            key=f"move_cat_{cid}",
+        )
+        if st.button("Save Category Changes"):
+            if not new_name.strip() or new_name.strip().lower() == "archived":
+                st.warning("Enter a different category name.")
+            else:
+                try:
+                    with get_conn() as conn:
+                        conn.execute(
+                            "UPDATE categories SET category_name=?, main_category=? WHERE category_id=?",
+                            (new_name.strip(), new_main, cid),
+                        )
+                    log_activity(current_user_id, "Edited Category", f'{row["category_name"]} -> {new_name.strip()}')
+                    _flash("Category updated.")
+                except sqlite3.IntegrityError:
+                    st.error("That category name is already used.")
+
+    with st.expander("🗑️ Remove Category"):
+        for r in rows:
+            label, button = st.columns([4, 1], vertical_alignment="center")
+            label.write(f'{r["main_category"]} › **{r["category_name"]}** ({r["item_count"]} items)')
+            if button.button("🗑️", key=f"del_cat_{r['category_id']}", help=f"Remove {r['category_name']}"):
+                if r["item_count"] > 0:
+                    st.error(f'Cannot remove **{r["category_name"]}** while it still has products.')
+                    continue
+                with get_conn() as conn:
+                    # Move hidden (deleted but sold) products out of the way
+                    if conn.execute("SELECT 1 FROM products WHERE category_id=?", (r["category_id"],)).fetchone():
+                        conn.execute("INSERT OR IGNORE INTO categories(category_name,description) VALUES('Archived','')")
+                        conn.execute(
+                            """UPDATE products SET category_id=(SELECT category_id FROM categories
+                               WHERE category_name='Archived') WHERE category_id=?""",
+                            (r["category_id"],),
+                        )
+                    conn.execute("DELETE FROM categories WHERE category_id=?", (r["category_id"],))
+                log_activity(current_user_id, "Removed Category", r["category_name"])
+                _flash(f'Removed category **{r["category_name"]}**.')
+
+
+def _sizes(get_conn, product_id):
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT size_name, price FROM product_sizes WHERE product_id=?", (product_id,)
+        ).fetchall()
+    return {r["size_name"]: float(r["price"]) for r in rows}
+
+
+def _render_size_panel(current_user_id, get_conn, log_activity):
+    st.subheader("Drink Sizes & Prices")
+    with get_conn() as conn:
+        drinks = conn.execute(
+            """SELECT p.product_id, p.product_name FROM products p
+               JOIN categories c ON c.category_id=p.category_id
+               WHERE c.main_category='Drinks' AND p.is_deleted=0 ORDER BY p.product_name"""
+        ).fetchall()
+    if not drinks:
+        st.info("Add a drink first.")
+        return
+    names = {r["product_id"]: r["product_name"] for r in drinks}
+    pid = st.selectbox("Drink", list(names), format_func=names.get, key="size_drink")
+    saved = _sizes(get_conn, pid)
+    st.caption("A size left at 0 is charged the normal selling price.")
+    prices = {
+        size: col.number_input(
+            f"{size} (₱)", min_value=0.0, value=saved.get(size, 0.0), step=5.0, key=f"size_{pid}_{size}"
+        )
+        for size, col in zip(SIZES, st.columns(len(SIZES)))
+    }
+    if st.button("Save Sizes"):
+        with get_conn() as conn:
+            conn.execute("DELETE FROM product_sizes WHERE product_id=?", (pid,))
+            conn.executemany(
+                "INSERT INTO product_sizes(product_id,size_name,price) VALUES(?,?,?)",
+                [(pid, size, price) for size, price in prices.items() if price > 0],
+            )
+        log_activity(current_user_id, "Updated Sizes", names[pid])
+        _flash(f"Sizes saved for **{names[pid]}**.")
+
+
+def choose_size(get_conn, product_id, base_price):
+    """For the order screen. Returns (size_name, price, ingredient_multiplier)."""
+    ensure_category_schema(get_conn)
+    with get_conn() as conn:
+        drink = conn.execute(
+            """SELECT 1 FROM products p JOIN categories c ON c.category_id=p.category_id
+               WHERE p.product_id=? AND c.main_category='Drinks'""",
+            (product_id,),
+        ).fetchone()
+    if not drink:
+        return None, float(base_price), 1.0
+    saved = _sizes(get_conn, product_id)
+    size = st.radio(
+        "Size",
+        SIZES,
+        index=1,
+        format_func=lambda s: f"{s} · ₱{saved.get(s, float(base_price)):,.2f}",
+        horizontal=True,
+        key=f"order_size_{product_id}",
+    )
+    return size, saved.get(size, float(base_price)), SIZE_RULE[size]
+
+
 def _render_sales_management_panel(current_user_id, get_conn, log_activity):
     """Top-level Sales Management panel with 2-step verification for delete & reset."""
     with st.container(border=True):
@@ -62,13 +248,9 @@ def _render_sales_management_panel(current_user_id, get_conn, log_activity):
             order_cols = {row["name"] for row in conn.execute("PRAGMA table_info(orders)").fetchall()}
             date_col = next((c for c in ("created_at", "order_date", "timestamp") if c in order_cols), None)
             select_date = f", {date_col} AS order_time" if date_col else ", '' AS order_time"
-
             sales_rows = conn.execute(
-                f"""
-                SELECT order_id, total_amount, payment_method, status{select_date}
-                FROM orders
-                ORDER BY order_id DESC
-                """
+                f"""SELECT order_id, total_amount, payment_method, status{select_date}
+                    FROM orders ORDER BY order_id DESC"""
             ).fetchall()
 
         if not sales_rows:
@@ -83,9 +265,7 @@ def _render_sales_management_panel(current_user_id, get_conn, log_activity):
         st.divider()
         col_del, col_reset = st.columns(2, gap="large")
 
-        # ----------------------------------------------------------------------
-        # ACTION A: DELETE INDIVIDUAL PAST SALE (2-STEP VERIFICATION)
-        # ----------------------------------------------------------------------
+        # Delete one past sale (2-step verification)
         with col_del:
             st.markdown("**Delete a Past Sale**")
             sale_options = {}
@@ -94,85 +274,62 @@ def _render_sales_management_panel(current_user_id, get_conn, log_activity):
                 label = f"Order #{sr['order_id']} — ₱{float(sr['total_amount'] or 0):,.2f} ({sr['payment_method']}{time_part})"
                 sale_options[label] = dict(sr)
 
-            selected_sale_label = st.selectbox(
-                "Select order to delete",
-                list(sale_options.keys()),
-                key="select_sale_to_delete",
-            )
-            chosen_sale = sale_options[selected_sale_label]
-
+            selected = st.selectbox("Select order to delete", list(sale_options), key="select_sale_to_delete")
+            sale = sale_options[selected]
+            order_id = sale["order_id"]
             st.session_state.setdefault("pending_delete_order_id", None)
 
-            # Step 1: Initiate delete
-            if st.session_state["pending_delete_order_id"] != chosen_sale["order_id"]:
+            if st.session_state["pending_delete_order_id"] != order_id:
                 if st.button("🗑️ Step 1: Prepare to Delete Order", key="step1_del_sale", use_container_width=True):
-                    st.session_state["pending_delete_order_id"] = chosen_sale["order_id"]
+                    st.session_state["pending_delete_order_id"] = order_id
                     st.rerun()
             else:
-                # Step 2: 2-Step Verification Gate
                 st.warning(
-                    f"**Step 2 Verification:** You are about to permanently delete **Order #{chosen_sale['order_id']}** "
-                    f"(₱{float(chosen_sale['total_amount'] or 0):,.2f})."
+                    f"**Step 2 Verification:** You are about to permanently delete **Order #{order_id}** "
+                    f"(₱{float(sale['total_amount'] or 0):,.2f})."
                 )
                 delete_password = st.text_input(
-                    "Enter the deletion password",
-                    type="password",
-                    key=f"pw_del_sale_{chosen_sale['order_id']}",
+                    "Enter the deletion password", type="password", key=f"pw_del_sale_{order_id}"
                 )
-
                 c_confirm, c_cancel = st.columns(2)
                 if c_confirm.button(
-                    "Confirm & Delete Order",
-                    type="primary",
-                    key=f"btn_confirm_del_{chosen_sale['order_id']}",
-                    use_container_width=True,
+                    "Confirm & Delete Order", type="primary",
+                    key=f"btn_confirm_del_{order_id}", use_container_width=True,
                 ):
                     if delete_password != DELETE_PASSWORD:
                         st.error("Wrong password. Nothing was deleted.")
                     else:
                         with get_conn() as conn:
-                            conn.execute("DELETE FROM order_items WHERE order_id=?", (chosen_sale["order_id"],))
-                            conn.execute("DELETE FROM orders WHERE order_id=?", (chosen_sale["order_id"],))
-                        log_activity(current_user_id, "Deleted Sale", f"Order #{chosen_sale['order_id']}")
+                            conn.execute("DELETE FROM order_items WHERE order_id=?", (order_id,))
+                            conn.execute("DELETE FROM orders WHERE order_id=?", (order_id,))
+                        log_activity(current_user_id, "Deleted Sale", f"Order #{order_id}")
                         st.session_state["pending_delete_order_id"] = None
-                        _flash(f"Order #{chosen_sale['order_id']} has been deleted.")
+                        _flash(f"Order #{order_id} has been deleted.")
 
-                if c_cancel.button("Cancel", key=f"btn_cancel_del_{chosen_sale['order_id']}", use_container_width=True):
+                if c_cancel.button("Cancel", key=f"btn_cancel_del_{order_id}", use_container_width=True):
                     st.session_state["pending_delete_order_id"] = None
                     st.rerun()
 
-        # ----------------------------------------------------------------------
-        # ACTION B: RESET ALL SALES (2-STEP VERIFICATION)
-        # ----------------------------------------------------------------------
+        # Reset all sales (2-step verification)
         with col_reset:
             st.markdown("**Reset All Sales**")
             st.caption("Permanently clears all orders and sales history from the database.")
-
             st.session_state.setdefault("pending_reset_all_sales", False)
 
-            # Step 1: Initiate reset
             if not st.session_state["pending_reset_all_sales"]:
                 if st.button("⚠️ Step 1: Initiate Sales Reset", key="step1_reset_sales", use_container_width=True):
                     st.session_state["pending_reset_all_sales"] = True
                     st.rerun()
             else:
-                # Step 2: 2-Step Verification Gate
                 st.error(
                     f"**Step 2 Verification:** This will erase all **{len(sales_rows)}** recorded orders "
                     f"(totaling **₱{total_sales_val:,.2f}**). This action cannot be undone."
                 )
-                reset_password = st.text_input(
-                    "Enter the reset password",
-                    type="password",
-                    key="pw_reset_all_sales",
-                )
-
+                reset_password = st.text_input("Enter the reset password", type="password", key="pw_reset_all_sales")
                 r_confirm, r_cancel = st.columns(2)
                 if r_confirm.button(
-                    "Confirm & Reset All Sales",
-                    type="primary",
-                    key="btn_confirm_reset_all",
-                    use_container_width=True,
+                    "Confirm & Reset All Sales", type="primary",
+                    key="btn_confirm_reset_all", use_container_width=True,
                 ):
                     if reset_password != RESET_PASSWORD:
                         st.error("Wrong password. Nothing was reset.")
@@ -195,6 +352,7 @@ def _render_sales_management_panel(current_user_id, get_conn, log_activity):
 
 def render_menu_tab(current_user_id, get_conn, log_activity):
     _ensure_image_column(get_conn)
+    ensure_category_schema(get_conn)
     if "menu_flash" in st.session_state:
         st.success(st.session_state.pop("menu_flash"))
 
@@ -203,68 +361,17 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
 
     left, right = st.columns(2)
 
-    # ==========================================================================
-    # LEFT COLUMN: ADD / REMOVE CATEGORY & ADD PRODUCT (WITH PHOTO)
-    # ==========================================================================
+    # LEFT COLUMN: CATEGORIES & ADD PRODUCT
     with left.container(border=True):
-        st.subheader("Add Category")
-        cat = st.text_input("Category name", key="new_category_name")
-        desc = st.text_input("Category description", key="new_category_desc")
-        if st.button("Save Category", type="primary"):
-            if not cat.strip():
-                st.warning("Enter a category name first.")
-            else:
-                try:
-                    with get_conn() as conn:
-                        conn.execute(
-                            "INSERT INTO categories(category_name,description) VALUES(?,?)",
-                            (cat.strip(), desc.strip()),
-                        )
-                    log_activity(current_user_id, "Added Category", cat.strip())
-                    _flash("Category saved.")
-                except sqlite3.IntegrityError:
-                    st.error("That category already exists.")
-
-        # --- REMOVE CATEGORY WITH 🗑️ ICON ---
-        with get_conn() as conn:
-            cat_rows = conn.execute(
-                """
-                SELECT c.category_id, c.category_name, COUNT(p.product_id) AS item_count
-                FROM categories c
-                LEFT JOIN products p ON c.category_id = p.category_id AND p.is_deleted = 0
-                WHERE c.category_name <> 'Archived'
-                GROUP BY c.category_id, c.category_name
-                ORDER BY c.category_name
-                """
-            ).fetchall()
-
-        if cat_rows:
-            with st.expander("🗑️ Remove Category", expanded=False):
-                for cr in cat_rows:
-                    c_name, c_del = st.columns([4, 1], vertical_alignment="center")
-                    c_name.write(f'**{cr["category_name"]}** ({cr["item_count"]} items)')
-                    if c_del.button("🗑️", key=f"del_cat_{cr['category_id']}", help=f"Remove {cr['category_name']}"):
-                        if cr["item_count"] > 0:
-                            st.error(f'Cannot remove **{cr["category_name"]}** while it still has products.')
-                        else:
-                            with get_conn() as conn:
-                                # Move hidden (deleted but sold) products out of the way
-                                if conn.execute("SELECT 1 FROM products WHERE category_id=?", (cr["category_id"],)).fetchone():
-                                    conn.execute("INSERT OR IGNORE INTO categories(category_name,description) VALUES('Archived','')")
-                                    conn.execute(
-                                        """UPDATE products SET category_id=(SELECT category_id FROM categories
-                                           WHERE category_name='Archived') WHERE category_id=?""",
-                                        (cr["category_id"],),
-                                    )
-                                conn.execute("DELETE FROM categories WHERE category_id=?", (cr["category_id"],))
-                            log_activity(current_user_id, "Removed Category", cr["category_name"])
-                            _flash(f'Removed category **{cr["category_name"]}**.')
+        _render_category_panel(current_user_id, get_conn, log_activity)
 
         st.divider()
         st.subheader("Add Product")
         with get_conn() as conn:
             cats = conn.execute(
-                "SELECT category_id,category_name FROM categories WHERE category_name<>'Archived' ORDER BY category_name"
+                """SELECT category_id, main_category || ' › ' || category_name AS category_name
+                   FROM categories WHERE category_name<>'Archived'
+                   ORDER BY main_category, category_name"""
             ).fetchall()
             stock = conn.execute(
                 "SELECT ingredient_id,ingredient_name,unit FROM ingredients ORDER BY ingredient_name"
@@ -279,28 +386,49 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
             detail = st.text_area("Short description", key=f"new_desc_{v}", height=75)
             price = st.number_input("Selling price (₱)", min_value=0.0, value=100.0, step=5.0, key=f"new_price_{v}")
             status = st.selectbox("Availability", ["Available", "Unavailable"], key=f"new_status_{v}")
+            is_drink = category.startswith("Drinks ›")
+            recipe = st.session_state.setdefault("new_product_recipe", {})
+            st.markdown(f"**Product ingredients (required, {'12oz Medium' if is_drink else 'per serving'})**")
+            if imap:
+                c1, c2, c3 = st.columns([2.4, 1.3, 1], vertical_alignment="bottom")
+                label = c1.selectbox("Ingredient", list(imap), key="inline_recipe_ing")
+                qty = c2.number_input("Quantity", min_value=0.01, value=10.0, step=1.0, key="inline_recipe_qty")
+                if c3.button("＋ Add", key="inline_add_ing", use_container_width=True):
+                    recipe[imap[label]] = (label, float(qty))
+                for iid, (label, qty) in list(recipe.items()):
+                    c1, c2 = st.columns([4.5, 0.7], vertical_alignment="center")
+                    c1.caption(f"**{label}**: " + (_size_amounts(qty, "") if is_drink else f"{qty:g} per serving"))
+                    if c2.button("✕", key=f"rem_inline_ing_{iid}"):
+                        del recipe[iid]
+                        st.rerun()
+            else:
+                st.error("Add ingredients in the Inventory tab first.")
 
-            # Optional image upload or link for new product
             img_file = st.file_uploader(
-                "Upload product photo (optional)",
-                type=["png", "jpg", "jpeg", "webp"],
-                key=f"new_prod_file_{v}",
+                "Upload product photo (optional)", type=["png", "jpg", "jpeg", "webp"], key=f"new_prod_file_{v}"
             )
             img_link = st.text_input("Or paste image URL", placeholder="https://...", key=f"new_prod_url_{v}")
 
             if st.button("Add Product", type="primary"):
                 if not name.strip():
                     st.warning("Enter a product name.")
+                elif not recipe:
+                    st.error("Add at least one ingredient before saving.")
                 else:
                     final_img = _save_uploaded_image(img_file, img_link)
                     try:
                         with get_conn() as conn:
-                            conn.execute(
+                            cur = conn.execute(
                                 """INSERT INTO products(category_id,product_name,description,price,availability,image_url)
                                    VALUES(?,?,?,?,?,?)""",
                                 (cmap[category], name.strip(), detail.strip(), price, status, final_img),
                             )
+                            conn.executemany(
+                                "INSERT INTO recipe_items(product_id,ingredient_id,quantity_used) VALUES(?,?,?)",
+                                [(cur.lastrowid, iid, qty) for iid, (_, qty) in recipe.items()],
+                            )
                         log_activity(current_user_id, "Added Product", name.strip())
+                        st.session_state["new_product_recipe"] = {}
                         st.session_state["add_form_version"] = v + 1
                         _flash("Product added.")
                     except sqlite3.IntegrityError as e:
@@ -308,9 +436,7 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
         else:
             st.info("Add a category before adding products.")
 
-    # ==========================================================================
-    # RIGHT COLUMN: RECIPES, AVAILABILITY/REMOVAL & UPDATE EXISTING PHOTO
-    # ==========================================================================
+    # RIGHT COLUMN: RECIPES, AVAILABILITY, SIZES & PHOTOS
     with right.container(border=True):
         st.subheader("Link Recipe Ingredients")
         with get_conn() as conn:
@@ -324,6 +450,15 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
             ingredient = st.selectbox("Ingredient", list(imap))
             amount = st.number_input("Quantity used per serving", min_value=0.01, value=1.0, step=0.5)
 
+            with get_conn() as conn:
+                drink_recipe = conn.execute(
+                    """SELECT 1 FROM products p JOIN categories c ON c.category_id=p.category_id
+                       WHERE p.product_id=? AND c.main_category='Drinks'""",
+                    (pmap[product],),
+                ).fetchone()
+            if drink_recipe:
+                st.caption("Enter the 12oz amount. " + _size_amounts(amount, ""))
+
             if st.button("Save Recipe Ingredient"):
                 with get_conn() as conn:
                     conn.execute(
@@ -335,16 +470,13 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
                 log_activity(current_user_id, "Updated Recipe", f"{product}: {ingredient} {amount}")
                 _flash("Recipe saved.")
 
-            # --- REMOVE LINKED RECIPE INGREDIENT WITH 🗑️ ICON ---
             with get_conn() as conn:
                 linked = conn.execute(
-                    """
-                    SELECT ri.ingredient_id, i.ingredient_name, ri.quantity_used, i.unit
-                    FROM recipe_items ri
-                    JOIN ingredients i ON i.ingredient_id = ri.ingredient_id
-                    WHERE ri.product_id = ?
-                    ORDER BY i.ingredient_name
-                    """,
+                    """SELECT ri.ingredient_id, i.ingredient_name, ri.quantity_used, i.unit
+                       FROM recipe_items ri
+                       JOIN ingredients i ON i.ingredient_id = ri.ingredient_id
+                       WHERE ri.product_id = ?
+                       ORDER BY i.ingredient_name""",
                     (pmap[product],),
                 ).fetchall()
 
@@ -352,7 +484,9 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
                 with st.expander(f"🗑️ Manage {product} Recipe ({len(linked)})", expanded=False):
                     for lr in linked:
                         r_lbl, r_del = st.columns([4, 1], vertical_alignment="center")
-                        r_lbl.caption(f'{lr["ingredient_name"]} — {lr["quantity_used"]} {lr["unit"]}')
+                        amounts = (_size_amounts(lr["quantity_used"], lr["unit"]) if drink_recipe
+                                   else f'{lr["quantity_used"]:g} {lr["unit"]}')
+                        r_lbl.caption(f'{lr["ingredient_name"]}: {amounts}')
                         if r_del.button(
                             "🗑️",
                             key=f"del_ri_{pmap[product]}_{lr['ingredient_id']}",
@@ -398,7 +532,6 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
         else:
             st.info("No products have been added.")
 
-        # --- EDIT DETAILS OF ANY EXISTING PRODUCT ---
         if rows and cmap:
             with st.expander("✏️ Edit Product Details", expanded=False):
                 by_id = {r["product_id"]: r for r in rows}
@@ -427,17 +560,15 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
                         except sqlite3.IntegrityError as e:
                             st.error(f"Could not save: {e}")
 
-        # --- UPDATE PHOTO FOR ANY EXISTING PRODUCT ---
+        st.divider()
+        _render_size_panel(current_user_id, get_conn, log_activity)
+
         st.divider()
         st.subheader("🖼️ Update Existing Product Photo")
         if rows:
             edit_map = {r["product_name"]: r["product_id"] for r in rows}
-            target_prod = st.selectbox("Select existing product", list(edit_map.keys()), key="edit_img_prod")
-            new_file = st.file_uploader(
-                "Upload new photo",
-                type=["png", "jpg", "jpeg", "webp"],
-                key="edit_img_file",
-            )
+            target_prod = st.selectbox("Select existing product", list(edit_map), key="edit_img_prod")
+            new_file = st.file_uploader("Upload new photo", type=["png", "jpg", "jpeg", "webp"], key="edit_img_file")
             new_url = st.text_input("Or paste new image URL", placeholder="https://...", key="edit_img_url")
 
             if st.button("Save Product Photo", type="primary", use_container_width=True):
@@ -455,9 +586,7 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
         else:
             st.info("Add a product first to update its photo.")
 
-    # ==========================================================================
     # BOTTOM: PRODUCT COST & ESTIMATED PROFIT TABLE
-    # ==========================================================================
     with st.container(border=True):
         st.subheader("Product Cost & Estimated Profit")
         with get_conn() as conn:
@@ -481,23 +610,9 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
         if rows:
             df = pd.DataFrame([dict(r) for r in rows])
             df["Estimated Profit"] = df["price"] - df["ingredient_cost"]
-            df.columns = [
-                "Product",
-                "Selling Price (₱)",
-                "Ingredient Cost (₱)",
-                "Estimated Profit (₱)",
-            ]
-            st.dataframe(
-                df.style.format(
-                    {
-                        "Selling Price (₱)": "₱{:,.2f}",
-                        "Ingredient Cost (₱)": "₱{:,.2f}",
-                        "Estimated Profit (₱)": "₱{:,.2f}",
-                    }
-                ),
-                use_container_width=True,
-                hide_index=True,
-            )
+            df.columns = ["Product", "Selling Price (₱)", "Ingredient Cost (₱)", "Estimated Profit (₱)"]
+            money = {c: "₱{:,.2f}" for c in df.columns[1:]}
+            st.dataframe(df.style.format(money), use_container_width=True, hide_index=True)
             st.caption(
                 "Estimate only: it uses the latest received purchase cost and does not include labor, rent, or utilities."
             )
