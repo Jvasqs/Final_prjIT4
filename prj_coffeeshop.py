@@ -11,7 +11,7 @@ from pos import render_pos_terminal
 
 
 # ============================================================================
-# 1. PAGE CONFIG & DATABASE INITIALIZATION
+# 1. PAGE CONFIGURATION & DATABASE INITIALIZATION
 # ============================================================================
 
 st.set_page_config(
@@ -23,7 +23,7 @@ st.set_page_config(
 
 init_db()
 
-# Ensure image_url column exists on existing databases
+# Ensure image_url exists in older databases.
 with get_connection() as conn:
     try:
         conn.execute(
@@ -34,7 +34,7 @@ with get_connection() as conn:
 
 
 # ============================================================================
-# 2. SESSION STATE INITIALIZATION
+# 2. SESSION STATE
 # ============================================================================
 
 st.session_state.setdefault("logged_in", False)
@@ -43,11 +43,10 @@ st.session_state.setdefault("cart", {})
 
 
 # ============================================================================
-# 3. LOGOUT FUNCTION
+# 3. LOGOUT
 # ============================================================================
 
 def logout():
-
     keys_to_clear = [
         "logged_in",
         "user_id",
@@ -67,11 +66,10 @@ def logout():
 
 
 # ============================================================================
-# 4. LOAD CSS
+# 4. LOAD STYLESHEET
 # ============================================================================
 
 def _load_stylesheet():
-
     css_file = Path(__file__).parent / "style.css"
 
     css = (
@@ -82,7 +80,7 @@ def _load_stylesheet():
 
     st.markdown(
         f"<style>{css}</style>",
-        unsafe_allow_html=True
+        unsafe_allow_html=True,
     )
 
 
@@ -91,87 +89,101 @@ def _load_stylesheet():
 # ============================================================================
 
 def _render_navbar():
-
     logo_path = Path(__file__).parent / "static" / "loggo.jpg"
 
     if logo_path.exists():
-
         encoded = base64.b64encode(
             logo_path.read_bytes()
         ).decode()
 
         logo_html = (
             f'<img src="data:image/jpeg;base64,{encoded}" '
-            f'class="brand-logo">'
+            f'class="brand-logo" alt="Calm Brew logo">'
         )
-
     else:
-
         logo_html = (
-            '<span class="brand-name">☕ CALM BREW POS</span>'
+            '<span class="brand-name">CALM BREW POS</span>'
         )
 
-    # NAVBAR LAYOUT
-    col1, col2, col3, col4 = st.columns(
-        [6, 1.2, 1.2, 1],
-        vertical_alignment="center"
+    logged_in = st.session_state.get("logged_in", False)
+    is_admin = (
+        logged_in
+        and st.session_state.get("role", "").lower() == "admin"
     )
 
-    with col1:
-
-        st.markdown(
-            logo_html,
-            unsafe_allow_html=True
+    if logged_in and is_admin:
+        col1, col2, col3, col4 = st.columns(
+            [6, 1.2, 1.2, 1],
+            vertical_alignment="center",
+        )
+    elif logged_in:
+        col1, col2, col3 = st.columns(
+            [7, 1.2, 1],
+            vertical_alignment="center",
+        )
+    else:
+        col1, col2 = st.columns(
+            [8, 1],
+            vertical_alignment="center",
         )
 
-    if st.session_state.get("logged_in", False):
+    with col1:
+        st.markdown(
+            logo_html,
+            unsafe_allow_html=True,
+        )
 
-        # USER ROLE
-        with col2:
+    if logged_in:
+        role_label = st.session_state.get(
+            "role", "Cashier"
+        ).capitalize()
 
-            role_label = st.session_state.get(
-                "role", "Cashier"
-            ).capitalize()
+        if is_admin:
+            with col2:
+                st.markdown(
+                    f'<span class="cashier-badge">{role_label}</span>',
+                    unsafe_allow_html=True,
+                )
 
-            st.markdown(
-                f'<span class="cashier-badge">{role_label}</span>',
-                unsafe_allow_html=True
-            )
+            with col3:
+                if st.button(
+                    "Dashboard",
+                    key="navbar_dashboard",
+                    use_container_width=True,
+                ):
+                    st.session_state["page"] = "DASHBOARD"
+                    st.rerun()
 
-        # DASHBOARD BUTTON
-        with col3:
+            with col4:
+                if st.button(
+                    "Log Out",
+                    key="navbar_logout",
+                    use_container_width=True,
+                ):
+                    logout()
 
-            if st.button(
-                "Dashboard",
-                key="navbar_dashboard",
-                use_container_width=True
-            ):
+        else:
+            with col2:
+                st.markdown(
+                    f'<span class="cashier-badge">{role_label}</span>',
+                    unsafe_allow_html=True,
+                )
 
-                st.session_state["page"] = "DASHBOARD"
-                st.rerun()
-
-        # LOGOUT BUTTON
-        with col4:
-
-            if st.button(
-                "Log Out",
-                key="navbar_logout",
-                use_container_width=True
-            ):
-
-                logout()
+            with col3:
+                if st.button(
+                    "Log Out",
+                    key="navbar_logout",
+                    use_container_width=True,
+                ):
+                    logout()
 
     else:
-
-        # LOGIN BUTTON
-        with col4:
-
+        with col2:
             if st.button(
                 "Log In",
                 key="navbar_login",
-                use_container_width=True
+                use_container_width=True,
             ):
-
                 st.session_state["page"] = "LOGIN"
                 st.rerun()
 
@@ -181,62 +193,42 @@ def _render_navbar():
 # ============================================================================
 
 def main():
-
     _load_stylesheet()
-
     _render_navbar()
 
     page = st.session_state.get("page", "HOME")
-
     user_id = st.session_state.get("user_id")
-
     logged_in = st.session_state.get("logged_in", False)
+    role = st.session_state.get("role", "").lower()
 
-    # ========================================================================
     # LOGIN PAGE
-    # ========================================================================
-
     if page == "LOGIN" and not logged_in:
-
-        if st.button("← Back to POS"):
-
+        if st.button("Back to POS"):
             st.session_state["page"] = "HOME"
             st.rerun()
 
         show_login()
+        return
 
-    # ========================================================================
-    # ADMIN DASHBOARD / CASHIER DASHBOARD
-    # ========================================================================
+    # ADMIN DASHBOARD
+    if page == "DASHBOARD":
+        if not logged_in or role != "admin":
+            st.session_state["page"] = "HOME"
+            st.rerun()
+            return
 
-    elif page == "DASHBOARD" and logged_in:
-
-        if st.button("← Back to POS"):
-
+        if st.button("Back to POS"):
             st.session_state["page"] = "HOME"
             st.rerun()
 
-        if st.session_state.get("role") == "admin":
+        show_admin_dashboard(user_id)
+        return
 
-            show_admin_dashboard(user_id)
-
-        else:
-
-            render_pos_terminal(
-                user_id,
-                get_connection
-            )
-
-    # ========================================================================
-    # HOME / POS TERMINAL
-    # ========================================================================
-
-    else:
-
-        render_pos_terminal(
-            user_id,
-            get_connection
-        )
+    # POS TERMINAL
+    render_pos_terminal(
+        user_id,
+        get_connection,
+    )
 
 
 # ============================================================================
@@ -244,5 +236,4 @@ def main():
 # ============================================================================
 
 if __name__ == "__main__":
-
     main()

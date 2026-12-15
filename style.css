@@ -1,6 +1,8 @@
+
 /* ============================================================================
    1. LAYOUT & RESET
    ============================================================================ */
+
 header[data-testid="stHeader"],
 section[data-testid="stSidebar"],
 div[data-testid="collapsedControl"] {
@@ -8,7 +10,7 @@ div[data-testid="collapsedControl"] {
 }
 
 .block-container {
-    padding-top: 0rem !important;
+    padding-top: 1.2rem !important;
     padding-bottom: 2.5rem !important;
     max-width: 1280px !important;
 }
@@ -19,29 +21,35 @@ div[data-testid="collapsedControl"] {
 }
 
 /* ============================================================================
-   2. TYPOGRAPHY (WARM ESPRESSO)
+   2. TYPOGRAPHY
    ============================================================================ */
-.stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp p, .stApp label, .stApp span {
+
+.stApp h1,
+.stApp h2,
+.stApp h3,
+.stApp h4,
+.stApp p,
+.stApp label,
+.stApp span {
     color: #2C1E16;
 }
 
-/* ============================================================================
-   3. EDGE-TO-EDGE TOP NAVBAR
-   ============================================================================ */
-.navbar {
-    width: 100vw;
-    position: relative;
-    left: 50%;
-    margin-left: -50vw;
-    background: #8b4513;
-    padding: 12px 36px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.2);
-    margin-bottom: 24px;
-    box-sizing: border-box;
+.stApp h1 {
+    font-weight: 800 !important;
+    letter-spacing: -0.5px;
 }
+
+.stApp h2,
+.stApp h3 {
+    font-weight: 750 !important;
+}
+
+.stApp [data-testid="stCaptionContainer"] p {
+    color: #7F5539 !important;
+    font-size: 13px !important;
+}
+
+
 
 .brand-logo {
     height: 44px;
@@ -92,8 +100,9 @@ div[data-testid="collapsedControl"] {
 }
 
 /* ============================================================================
-   4. ALL BUTTONS (LIGHT PILLS & WARM ESPRESSO PRIMARY)
+   4. BUTTONS
    ============================================================================ */
+
 div[data-testid="stButton"] > button,
 button[kind="secondary"] {
     background-color: #FFFDF9 !important;
@@ -102,6 +111,7 @@ button[kind="secondary"] {
     border-radius: 999px !important;
     font-weight: 600 !important;
     transition: all 0.15s ease;
+    min-height: 38px;
 }
 
 div[data-testid="stButton"] > button:hover,
@@ -131,8 +141,17 @@ button[kind="primary"] p {
 }
 
 /* ============================================================================
-   5. LIGHT NUMBER INPUTS & DROPDOWNS
+   5. INPUTS, NUMBER INPUTS & DROPDOWNS
    ============================================================================ */
+
+div[data-testid="stTextInput"] input,
+div[data-testid="stTextArea"] textarea,
+div[data-testid="stNumberInput"] input {
+    background-color: #FFF8F0 !important;
+    color: #2C1E16 !important;
+    border-radius: 10px !important;
+}
+
 div[data-testid="stNumberInput"] div[data-baseweb="input"],
 div[data-testid="stNumberInput"] > div,
 div[data-baseweb="select"] > div {
@@ -166,19 +185,25 @@ ul[data-baseweb="menu"] li {
 }
 
 /* ============================================================================
-   6. CARDS, CONTAINERS & RECEIPT ROWS (PURE WHITE BACKGROUND)
+   6. CARDS & CONTAINERS
    ============================================================================ */
-div[data-testid="stVerticalBlockBorderWrapper"],
-div[data-testid="stVerticalBlock"] > div[style*="border"] {
-    background-color: #FFFFFF !important;
+
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    background-color: #d4925b !important;
     border: 1px solid #E6CCB2 !important;
     border-radius: 18px !important;
-    padding: 20px 22px !important;
-    box-shadow: 0 6px 20px rgba(44, 30, 22, 0.08) !important;
+    padding: 18px 20px !important;
+    box-shadow: 0 5px 16px rgba(44, 30, 22, 0.06) !important;
+}
+
+div[data-testid="stVerticalBlockBorderWrapper"] h2,
+div[data-testid="stVerticalBlockBorderWrapper"] h3,
+div[data-testid="stVerticalBlockBorderWrapper"] h4 {
+    margin-top: 0.2rem !important;
 }
 
 .product-card {
-    background-color: #FFFFFF !important;
+    background-color: #fffdfd !important;
     border: 1px solid #E6CCB2;
     border-radius: 16px;
     padding: 14px;
@@ -187,7 +212,7 @@ div[data-testid="stVerticalBlock"] > div[style*="border"] {
     margin-bottom: 10px;
     transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
-
+z
 .product-card:hover {
     transform: translateY(-2px);
     box-shadow: 0 8px 18px rgba(44, 30, 22, 0.12);
@@ -203,14 +228,15 @@ div[data-testid="stVerticalBlock"] > div[style*="border"] {
 }
 
 /* ============================================================================
-   7. KPI METRICS, TABS, ALERTS & ADMIN TABLES
+   7. KPI METRICS
    ============================================================================ */
+
 div[data-testid="stMetric"] {
     background: #FFFDF9 !important;
     border: 1px solid #E6CCB2 !important;
     border-radius: 16px !important;
     padding: 18px 20px !important;
-    min-height: 118px !important;
+    min-height: 112px !important;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -219,12 +245,14 @@ div[data-testid="stMetric"] {
 
 div[data-testid="stMetricLabel"] p {
     color: #7F5539 !important;
-    font-weight: 600 !important;
+    font-weight: 650 !important;
+    font-size: 13px !important;
 }
 
 div[data-testid="stMetricValue"] div {
     color: #2C1E16 !important;
     font-weight: 800 !important;
+    font-size: 25px !important;
 }
 
 div[data-testid="stMetricDelta"] > div {
@@ -235,9 +263,18 @@ div[data-testid="stMetricDelta"] > div {
     font-weight: 600 !important;
 }
 
+/* ============================================================================
+   8. TABS
+   ============================================================================ */
+
+button[data-baseweb="tab"] {
+    padding: 12px 15px !important;
+}
+
 button[data-baseweb="tab"] p {
     color: #6F4E37 !important;
     font-weight: 600 !important;
+    font-size: 13px !important;
 }
 
 button[data-baseweb="tab"][aria-selected="true"] p {
@@ -248,6 +285,14 @@ button[data-baseweb="tab"][aria-selected="true"] p {
 div[data-baseweb="tab-highlight"] {
     background-color: #8B4513 !important;
 }
+
+div[data-testid="stTabs"] {
+    margin-top: 8px;
+}
+
+/* ============================================================================
+   9. ALERTS & NOTIFICATIONS
+   ============================================================================ */
 
 div[data-testid="stAlert"],
 div[data-testid="stAlertContainer"],
@@ -268,6 +313,10 @@ div[role="alert"] strong {
     font-weight: 600 !important;
 }
 
+/* ============================================================================
+   10. TABLES
+   ============================================================================ */
+
 div[data-testid="stDataFrame"],
 div[data-testid="stTable"] {
     background-color: #FFFDF9 !important;
@@ -279,6 +328,14 @@ div[data-testid="stTable"] {
 div[data-testid="stDataFrame"] * {
     color: #2C1E16 !important;
 }
+
+div[data-testid="stDataFrame"] {
+    width: 100% !important;
+}
+
+/* ============================================================================
+   11. AUDIT TABLES
+   ============================================================================ */
 
 .audit-table {
     width: 100%;
@@ -316,4 +373,112 @@ div[data-testid="stDataFrame"] * {
     font-size: 12px;
     padding: 2px 10px;
     border-radius: 999px;
+}
+
+/* ============================================================================
+   12. EXPANDERS
+   ============================================================================ */
+
+div[data-testid="stExpander"] {
+    background-color: #FFFFFF !important;
+    border: 1px solid #E6CCB2 !important;
+    border-radius: 14px !important;
+    overflow: hidden;
+}
+
+div[data-testid="stExpander"] summary {
+    color: #2C1E16 !important;
+    font-weight: 700 !important;
+}
+
+/* ============================================================================
+   13. DIVIDERS & SPACING
+   ============================================================================ */
+
+hr {
+    border-color: #E6CCB2 !important;
+    margin-top: 1.3rem !important;
+    margin-bottom: 1.3rem !important;
+}
+
+div[data-testid="stVerticalBlock"] {
+    gap: 0.8rem;
+}
+
+/* ============================================================================
+   14. RESPONSIVE LAYOUT
+   ============================================================================ */
+
+@media (max-width: 900px) {
+    .block-container {
+        padding-left: 1rem !important;
+        padding-right: 1rem !important;
+    }
+
+    div[data-testid="stMetric"] {
+        min-height: 100px !important;
+        padding: 14px !important;
+    }
+
+    div[data-testid="stMetricValue"] div {
+        font-size: 21px !important;
+    }
+
+    button[data-baseweb="tab"] {
+        padding: 9px 10px !important;
+    }
+}
+
+@media (max-width: 600px) {
+    .block-container {
+        padding-top: 0.8rem !important;
+    }
+
+    .brand-logo {
+        height: 36px;
+        width: 36px;
+    }
+
+    .brand-name {
+        font-size: 16px;
+    }
+
+    div[data-testid="stMetric"] {
+        min-height: 90px !important;
+        padding: 12px !important;
+    }
+
+/* ============================================================================
+   WHITE OUTER CARDS - ADMIN DASHBOARD
+   ============================================================================ */
+
+/* Main bordered containers */
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    background-color: #FFFFFF !important;
+    background: #FFFFFF !important;
+    border: 1px solid #E6CCB2 !important;
+    border-radius: 18px !important;
+    padding: 20px 22px !important;
+    box-shadow: 0 5px 16px rgba(44, 30, 22, 0.08) !important;
+}
+
+/* Inner container surface */
+div[data-testid="stVerticalBlockBorderWrapper"] > div {
+    background-color: #FFFFFF !important;
+    border-radius: 16px !important;
+}
+
+/* Keep metric cards white */
+div[data-testid="stMetric"] {
+    background-color: #FFFFFF !important;
+    border: 1px solid #E6CCB2 !important;
+    border-radius: 14px !important;
+    box-shadow: 0 3px 10px rgba(44, 30, 22, 0.05) !important;
+}
+
+/* Keep the original beige page background */
+.stApp {
+    background-color: #ffe4c4 !important;
+}
+
 }
