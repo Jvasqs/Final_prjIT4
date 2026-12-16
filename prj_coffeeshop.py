@@ -1,4 +1,3 @@
-
 import base64
 from pathlib import Path
 import sqlite3
@@ -21,16 +20,22 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-init_db()
 
-# Ensure image_url exists in older databases.
-with get_connection() as conn:
-    try:
-        conn.execute(
-            "ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''"
-        )
-    except sqlite3.OperationalError:
-        pass
+@st.cache_resource
+def _setup_database():
+    init_db()
+    with get_connection() as conn:
+        for sql in (
+            "ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''",
+            "ALTER TABLE ingredients ADD COLUMN unit_cost REAL NOT NULL DEFAULT 0",
+        ):
+            try:
+                conn.execute(sql)
+            except sqlite3.OperationalError:
+                pass
+
+
+_setup_database()
 
 
 # ============================================================================
@@ -106,6 +111,7 @@ def _render_navbar():
         )
 
     logged_in = st.session_state.get("logged_in", False)
+    page = st.session_state.get("page", "HOME")
     is_admin = (
         logged_in
         and st.session_state.get("role", "").lower() == "admin"
@@ -113,17 +119,17 @@ def _render_navbar():
 
     if logged_in and is_admin:
         col1, col2, col3, col4 = st.columns(
-            [6, 1.2, 1.2, 1],
+            [5.8, 1.2, 1.5, 1.2],
             vertical_alignment="center",
         )
     elif logged_in:
         col1, col2, col3 = st.columns(
-            [7, 1.2, 1],
+            [7, 1.2, 1.2],
             vertical_alignment="center",
         )
     else:
         col1, col2 = st.columns(
-            [8, 1],
+            [8.5, 1.2],
             vertical_alignment="center",
         )
 
@@ -138,54 +144,72 @@ def _render_navbar():
             "role", "Cashier"
         ).capitalize()
 
-        if is_admin:
-            with col2:
-                st.markdown(
-                    f'<span class="cashier-badge">{role_label}</span>',
-                    unsafe_allow_html=True,
-                )
+        with col2:
+            st.markdown(
+                f'<span class="cashier-badge">{role_label}</span>',
+                unsafe_allow_html=True,
+            )
 
+        if is_admin:
             with col3:
-                if st.button(
-                    "Dashboard",
-                    key="navbar_dashboard",
-                    use_container_width=True,
-                ):
-                    st.session_state["page"] = "DASHBOARD"
-                    st.rerun()
+                if page == "DASHBOARD":
+                    if st.button(
+                        "← Back to POS",
+                        key="navbar_pos_toggle",
+                        use_container_width=True,
+                    ):
+                        st.session_state["page"] = "HOME"
+                        st.rerun()
+                else:
+                    if st.button(
+                        "Admin Dashboard",
+                        key="navbar_dashboard_toggle",
+                        use_container_width=True,
+                    ):
+                        st.session_state["page"] = "DASHBOARD"
+                        st.rerun()
 
             with col4:
                 if st.button(
                     "Log Out",
-                    key="navbar_logout",
+                    key="navbar_admin_logout",
                     use_container_width=True,
                 ):
                     logout()
 
         else:
-            with col2:
-                st.markdown(
-                    f'<span class="cashier-badge">{role_label}</span>',
-                    unsafe_allow_html=True,
-                )
-
             with col3:
                 if st.button(
                     "Log Out",
-                    key="navbar_logout",
+                    key="navbar_cashier_logout",
                     use_container_width=True,
                 ):
                     logout()
 
     else:
         with col2:
-            if st.button(
-                "Log In",
-                key="navbar_login",
-                use_container_width=True,
-            ):
-                st.session_state["page"] = "LOGIN"
-                st.rerun()
+            if page == "LOGIN":
+                if st.button(
+                    "← Back to POS",
+                    key="navbar_back_home",
+                    use_container_width=True,
+                ):
+                    st.session_state["page"] = "HOME"
+                    st.rerun()
+            else:
+                if st.button(
+                    "Log In",
+                    key="navbar_login",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    st.session_state["page"] = "LOGIN"
+                    st.rerun()
+
+    st.markdown(
+        "<hr style='margin: 0.5rem 0 1rem 0; opacity: 0.25;'>",
+        unsafe_allow_html=True,
+    )
 
 
 # ============================================================================
@@ -203,10 +227,6 @@ def main():
 
     # LOGIN PAGE
     if page == "LOGIN" and not logged_in:
-        if st.button("Back to POS"):
-            st.session_state["page"] = "HOME"
-            st.rerun()
-
         show_login()
         return
 
@@ -216,10 +236,6 @@ def main():
             st.session_state["page"] = "HOME"
             st.rerun()
             return
-
-        if st.button("Back to POS"):
-            st.session_state["page"] = "HOME"
-            st.rerun()
 
         show_admin_dashboard(user_id)
         return

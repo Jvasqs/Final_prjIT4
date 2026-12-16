@@ -155,10 +155,13 @@ def _render_category_panel(current_user_id, get_conn, log_activity):
         key="new_main_category"
     )
 
-    name = st.text_input("Sub-category name", key="new_category_name")
-    desc = st.text_input("Category description", key="new_category_desc")
+    col_name, col_desc = st.columns(2)
+    with col_name:
+        name = st.text_input("Sub-category name", key="new_category_name")
+    with col_desc:
+        desc = st.text_input("Category description", key="new_category_desc")
 
-    if st.button("Save Category", key="save_new_category"):
+    if st.button("Save Category", type="primary", key="save_new_category"):
 
         if not name.strip() or name.strip().lower() == "archived":
             st.warning("Enter a valid category name.")
@@ -202,23 +205,25 @@ def _render_category_panel(current_user_id, get_conn, log_activity):
 
         selected = by_id[cid]
 
-        new_name = st.text_input(
-            "New category name",
-            selected["category_name"],
-            key=f"rename_category_{cid}"
-        )
+        c_edit1, c_edit2 = st.columns(2)
+        with c_edit1:
+            new_name = st.text_input(
+                "New category name",
+                selected["category_name"],
+                key=f"rename_category_{cid}"
+            )
+        with c_edit2:
+            new_main = st.selectbox(
+                "Main category",
+                MAIN_CATEGORIES,
+                index=(
+                    MAIN_CATEGORIES.index(selected["main_category"])
+                    if selected["main_category"] in MAIN_CATEGORIES else 0
+                ),
+                key=f"move_category_{cid}"
+            )
 
-        new_main = st.selectbox(
-            "Main category",
-            MAIN_CATEGORIES,
-            index=(
-                MAIN_CATEGORIES.index(selected["main_category"])
-                if selected["main_category"] in MAIN_CATEGORIES else 0
-            ),
-            key=f"move_category_{cid}"
-        )
-
-        if st.button("Save Category Changes"):
+        if st.button("Save Category Changes", type="primary"):
             if not new_name.strip() or new_name.strip().lower() == "archived":
                 st.warning("Enter a valid category name.")
             else:
@@ -245,35 +250,36 @@ def _render_category_panel(current_user_id, get_conn, log_activity):
 
     with st.expander("Remove Empty Category"):
         for row in rows:
-            with st.container():
-                st.write(
-                    f'{row["main_category"]} › **{row["category_name"]}**'
-                )
+            c_left, c_right = st.columns([4, 1], vertical_alignment="center")
+            c_left.write(
+                f'{row["main_category"]} › **{row["category_name"]}**'
+            )
 
+            with get_conn() as conn:
+                count = conn.execute(
+                    "SELECT COUNT(*) FROM products WHERE category_id=?",
+                    (row["category_id"],)
+                ).fetchone()[0]
+
+            if count:
+                c_right.caption(f"{count} product(s)")
+            elif c_right.button(
+                "Remove",
+                key=f"remove_category_{row['category_id']}",
+                use_container_width=True
+            ):
                 with get_conn() as conn:
-                    count = conn.execute(
-                        "SELECT COUNT(*) FROM products WHERE category_id=?",
+                    conn.execute(
+                        "DELETE FROM categories WHERE category_id=?",
                         (row["category_id"],)
-                    ).fetchone()[0]
-
-                if count:
-                    st.caption(f"{count} product(s) still use this category.")
-                elif st.button(
-                    "Remove",
-                    key=f"remove_category_{row['category_id']}"
-                ):
-                    with get_conn() as conn:
-                        conn.execute(
-                            "DELETE FROM categories WHERE category_id=?",
-                            (row["category_id"],)
-                        )
-
-                    log_activity(
-                        current_user_id,
-                        "Removed Category",
-                        row["category_name"]
                     )
-                    _flash("Category removed.")
+
+                log_activity(
+                    current_user_id,
+                    "Removed Category",
+                    row["category_name"]
+                )
+                _flash("Category removed.")
 
 
 # ==========================================================
@@ -338,7 +344,7 @@ def _render_size_panel(current_user_id, get_conn, log_activity):
     cols = st.columns(3)
 
     for size, col in zip(SIZES, cols):
-        prices[size] = col.number_input(
+                prices[size] = col.number_input(
             f"{size} price (₱)",
             min_value=0.0,
             value=saved.get(size, 0.0),
@@ -346,7 +352,7 @@ def _render_size_panel(current_user_id, get_conn, log_activity):
             key=f"size_price_{pid}_{size}"
         )
 
-    if st.button("Save Sizes"):
+    if st.button("Save Sizes", type="primary"):
         with get_conn() as conn:
             conn.execute(
                 "DELETE FROM product_sizes WHERE product_id=?",
@@ -504,35 +510,39 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
         else:
             version = st.session_state.get("add_form_version", 0)
 
-            category = st.selectbox(
-                "Category",
-                list(cmap),
-                key=f"add_category_{version}"
-            )
-
-            name = st.text_input(
-                "Product name",
-                key=f"add_product_name_{version}"
-            )
+            col_p1, col_p2 = st.columns(2)
+            with col_p1:
+                category = st.selectbox(
+                    "Category",
+                    list(cmap),
+                    key=f"add_category_{version}"
+                )
+            with col_p2:
+                name = st.text_input(
+                    "Product name",
+                    key=f"add_product_name_{version}"
+                )
 
             description = st.text_area(
                 "Short description",
                 key=f"add_product_description_{version}"
             )
 
-            price = st.number_input(
-                "Selling price (₱)",
-                min_value=0.0,
-                value=100.0,
-                step=5.0,
-                key=f"add_product_price_{version}"
-            )
-
-            availability = st.selectbox(
-                "Availability",
-                ["Available", "Unavailable"],
-                key=f"add_product_availability_{version}"
-            )
+            col_p3, col_p4 = st.columns(2)
+            with col_p3:
+                price = st.number_input(
+                    "Selling price (₱)",
+                    min_value=0.0,
+                    value=100.0,
+                    step=5.0,
+                    key=f"add_product_price_{version}"
+                )
+            with col_p4:
+                availability = st.selectbox(
+                    "Availability",
+                    ["Available", "Unavailable"],
+                    key=f"add_product_availability_{version}"
+                )
 
             is_drink = category.startswith("Drinks ›")
 
@@ -544,7 +554,7 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
                 "new_product_recipe", {}
             )
 
-            c1, c2, c3 = st.columns([2.5, 1.2, 1])
+            c1, c2, c3 = st.columns([2.5, 1.2, 1], vertical_alignment="bottom")
 
             ingredient_label = c1.selectbox(
                 "Ingredient",
@@ -560,35 +570,40 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
                 key="new_recipe_amount"
             )
 
-            if c3.button("＋ Add", key="add_recipe_ingredient"):
+            if c3.button("＋ Add", key="add_recipe_ingredient", use_container_width=True):
                 recipe[imap[ingredient_label]] = (
                     ingredient_label,
                     float(amount)
                 )
                 st.rerun()
 
-            for ingredient_id, (label, qty) in list(recipe.items()):
-                left, right = st.columns([5, 1])
+            if recipe:
+                list_col, _ = st.columns([2, 1])
+                with list_col:
+                    with st.container(border=True):
+                        for ingredient_id, (label, qty) in list(recipe.items()):
+                            left, right = st.columns([3.5, 1], vertical_alignment="center")
+                            left.write(f"**{label}**: `{qty:g}`")
+                            if right.button(
+                                "Remove",
+                                key=f"remove_new_recipe_{ingredient_id}",
+                                use_container_width=True
+                            ):
+                                del recipe[ingredient_id]
+                                st.rerun()
 
-                left.write(f"{label}: {qty:g}")
-
-                if right.button(
-                    "Remove",
-                    key=f"remove_new_recipe_{ingredient_id}"
-                ):
-                    del recipe[ingredient_id]
-                    st.rerun()
-
-            photo = st.file_uploader(
-                "Product photo (optional)",
-                type=["png", "jpg", "jpeg", "webp"],
-                key=f"new_product_photo_{version}"
-            )
-
-            image_url = st.text_input(
-                "Or paste image URL",
-                key=f"new_product_image_url_{version}"
-            )
+            col_img1, col_img2 = st.columns(2)
+            with col_img1:
+                photo = st.file_uploader(
+                    "Product photo (optional)",
+                    type=["png", "jpg", "jpeg", "webp"],
+                    key=f"new_product_photo_{version}"
+                )
+            with col_img2:
+                image_url = st.text_input(
+                    "Or paste image URL",
+                    key=f"new_product_image_url_{version}"
+                )
 
             if st.button("Save Product", type="primary"):
 
@@ -645,6 +660,7 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
                         )
 
                         st.session_state["new_product_recipe"] = {}
+
                         st.session_state["add_form_version"] = version + 1
                         _flash("Product added successfully.")
 
@@ -671,25 +687,41 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
                 for row in ingredients
             }
 
-            product = st.selectbox(
-                "Select product",
-                list(pmap),
-                key="recipe_product"
-            )
+            with st.container(border=True):
+                r_col1, r_col2, r_col3, r_col4 = st.columns(
+                    [2.5, 2.5, 1.5, 1.5],
+                    vertical_alignment="bottom"
+                )
 
-            ingredient = st.selectbox(
-                "Select ingredient",
-                list(imap),
-                key="recipe_ingredient"
-            )
+                with r_col1:
+                    product = st.selectbox(
+                        "Select product",
+                        list(pmap),
+                        key="recipe_product"
+                    )
 
-            amount = st.number_input(
-                "Quantity used per serving",
-                min_value=0.01,
-                value=1.0,
-                step=0.5,
-                key="recipe_quantity"
-            )
+                with r_col2:
+                    ingredient = st.selectbox(
+                        "Select ingredient",
+                        list(imap),
+                        key="recipe_ingredient"
+                    )
+
+                with r_col3:
+                    amount = st.number_input(
+                        "Qty per serving",
+                        min_value=0.01,
+                        value=1.0,
+                        step=0.5,
+                        key="recipe_quantity"
+                    )
+
+                with r_col4:
+                    save_recipe_clicked = st.button(
+                        "Save Ingredient",
+                        type="primary",
+                        use_container_width=True
+                    )
 
             with get_conn() as conn:
                 is_drink = conn.execute(
@@ -708,7 +740,7 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
                     "Enter the recipe amount for the 12oz base size."
                 )
 
-            if st.button("Save Recipe Ingredient"):
+            if save_recipe_clicked:
                 with get_conn() as conn:
                     conn.execute(
                         """
@@ -751,33 +783,46 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
             st.subheader(f"Recipe for {product}")
 
             if linked:
-                for row in linked:
-                    left, right = st.columns([4, 1])
-
-                    left.write(
-                        f'{row["ingredient_name"]}: '
-                        f'{row["quantity_used"]:g} {row["unit"]}'
-                    )
-
-                    if right.button(
-                        "Remove",
-                        key=f"remove_recipe_{pmap[product]}_{row['ingredient_id']}"
-                    ):
-                        with get_conn() as conn:
-                            conn.execute(
-                                """
-                                DELETE FROM recipe_items
-                                WHERE product_id=? AND ingredient_id=?
-                                """,
-                                (pmap[product], row["ingredient_id"])
-                            )
-
-                        log_activity(
-                            current_user_id,
-                            "Removed Recipe Ingredient",
-                            f'{product}: {row["ingredient_name"]}'
+                list_col, _ = st.columns([2, 1])
+                with list_col:
+                    with st.container(border=True):
+                        h1, h2, h3 = st.columns([3, 1.5, 1])
+                        h1.markdown("**Ingredient**")
+                        h2.markdown("**Amount**")
+                        h3.markdown("**Action**")
+                        st.markdown(
+                            "<hr style='margin: 4px 0 12px 0; opacity: 0.3;'>",
+                            unsafe_allow_html=True
                         )
-                        st.rerun()
+
+                        for row in linked:
+                            c1, c2, c3 = st.columns(
+                                [3, 1.5, 1],
+                                vertical_alignment="center"
+                            )
+                            c1.write(row["ingredient_name"])
+                            c2.markdown(f'`{row["quantity_used"]:g} {row["unit"]}`')
+
+                            if c3.button(
+                                "Remove",
+                                key=f"remove_recipe_{pmap[product]}_{row['ingredient_id']}",
+                                use_container_width=True
+                            ):
+                                with get_conn() as conn:
+                                    conn.execute(
+                                        """
+                                        DELETE FROM recipe_items
+                                        WHERE product_id=? AND ingredient_id=?
+                                        """,
+                                        (pmap[product], row["ingredient_id"])
+                                    )
+
+                                log_activity(
+                                    current_user_id,
+                                    "Removed Recipe Ingredient",
+                                    f'{product}: {row["ingredient_name"]}'
+                                )
+                                st.rerun()
             else:
                 st.info("No recipe ingredients linked to this product.")
 
@@ -804,18 +849,20 @@ def render_menu_tab(current_user_id, get_conn, log_activity):
                 key="photo_product"
             )
 
-            uploaded = st.file_uploader(
-                "Upload new product photo",
-                type=["png", "jpg", "jpeg", "webp"],
-                key="replacement_product_photo"
-            )
+            col_up, col_url = st.columns(2)
+            with col_up:
+                uploaded = st.file_uploader(
+                    "Upload new product photo",
+                    type=["png", "jpg", "jpeg", "webp"],
+                    key="replacement_product_photo"
+                )
+            with col_url:
+                url = st.text_input(
+                    "Or paste new image URL",
+                    key="replacement_product_url"
+                )
 
-            url = st.text_input(
-                "Or paste new image URL",
-                key="replacement_product_url"
-            )
-
-            if st.button("Update Product Photo"):
+            if st.button("Update Product Photo", type="primary"):
                 final_image = _save_uploaded_image(uploaded, url)
 
                 if not final_image:
@@ -855,17 +902,19 @@ def render_product_availability_tab(
     st.header("Product Availability")
     st.caption("Search products, change their availability, or remove them.")
 
-    search = st.text_input(
-        "🔎 Search Products",
-        placeholder="Search by product name or category...",
-        key="availability_search"
-    )
-
-    status_filter = st.selectbox(
-        "Availability filter",
-        ["All", "Available", "Unavailable"],
-        key="availability_status_filter"
-    )
+    col_s, col_f = st.columns([2, 1])
+    with col_s:
+        search = st.text_input(
+            "🔎 Search Products",
+            placeholder="Search by product name or category...",
+            key="availability_search"
+        )
+    with col_f:
+        status_filter = st.selectbox(
+            "Availability filter",
+            ["All", "Available", "Unavailable"],
+            key="availability_status_filter"
+        )
 
     rows = _get_active_products(get_conn)
 
@@ -908,7 +957,7 @@ def render_product_availability_tab(
 
         with st.container(border=True):
 
-            left, middle, right = st.columns([3, 1.5, 1.5])
+            left, middle, right = st.columns([3, 1.5, 1.5], vertical_alignment="center")
 
             with left:
                 st.markdown(f"**{product['product_name']}**")
@@ -951,123 +1000,24 @@ def render_product_availability_tab(
                     )
                     st.rerun()
 
-                with st.popover("Remove Product"):
+                with st.popover("Remove Product", use_container_width=True):
                     st.warning(
                         "Products with past sales will be hidden instead of physically deleted."
                     )
 
                     if st.button(
                         "Confirm Remove",
-                        key=f"confirm_remove_product_{pid}",
-                        type="primary"
+                        key=f"confirm_remove_{pid}",
+                        type="primary",
+                        use_container_width=True
                     ):
                         _delete_product(get_conn, pid)
-
                         log_activity(
                             current_user_id,
                             "Removed Product",
                             product["product_name"]
                         )
-                        _flash(
-                            f'{product["product_name"]} was removed.'
-                        )
-
-    # EDIT PRODUCT DETAILS
-    with st.expander("Edit Product Details"):
-
-        current_rows = _get_active_products(get_conn)
-
-        by_id = {
-            row["product_id"]: row
-            for row in current_rows
-        }
-
-        categories = _get_categories(get_conn)
-
-        cmap = {
-            f'{row["main_category"]} › {row["category_name"]}':
-                row["category_id"]
-            for row in categories
-        }
-
-        if by_id and cmap:
-
-            pid = st.selectbox(
-                "Product to edit",
-                list(by_id),
-                format_func=lambda i: by_id[i]["product_name"],
-                key="edit_product_select"
-            )
-
-            product = by_id[pid]
-
-            category_names = list(cmap)
-
-            current_category = next(
-                (
-                    name for name, cid in cmap.items()
-                    if cid == product["category_id"]
-                ),
-                category_names[0]
-            )
-
-            new_category = st.selectbox(
-                "Category",
-                category_names,
-                index=category_names.index(current_category),
-                key=f"edit_product_category_{pid}"
-            )
-
-            new_name = st.text_input(
-                "Product name",
-                product["product_name"],
-                key=f"edit_product_name_{pid}"
-            )
-
-            new_description = st.text_area(
-                "Description",
-                product["description"] or "",
-                key=f"edit_product_description_{pid}"
-            )
-
-            new_price = st.number_input(
-                "Selling price (₱)",
-                min_value=0.0,
-                value=float(product["price"]),
-                step=5.0,
-                key=f"edit_product_price_{pid}"
-            )
-
-            if st.button("Save Product Changes", type="primary"):
-
-                if not new_name.strip():
-                    st.warning("Enter a product name.")
-                else:
-                    with get_conn() as conn:
-                        conn.execute(
-                            """
-                            UPDATE products
-                            SET category_id=?,
-                                product_name=?,
-                                description=?,
-                                price=?
-                            WHERE product_id=?
-                            """,
-                            (
-                                cmap[new_category],
-                                new_name.strip(),
-                                new_description.strip(),
-                                new_price,
-                                pid
-                            )
-                        )
-
-                    log_activity(
-                        current_user_id,
-                        "Edited Product",
-                        new_name.strip()
-                    )
-                    _flash("Product details updated.")
+                        st.rerun()
 
 
 # ==========================================================
@@ -1079,7 +1029,7 @@ def render_product_cost_tab(get_conn):
     st.header("Product Cost & Estimated Profit")
 
     st.caption(
-        "Ingredient costs use the latest received purchase price for each ingredient."
+        "Ingredient costs use the latest received purchase price or the ingredient's saved unit price."
     )
 
     search = st.text_input(
@@ -1089,6 +1039,15 @@ def render_product_cost_tab(get_conn):
     )
 
     with get_conn() as conn:
+        cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(ingredients)").fetchall()
+        }
+        if "unit_cost" not in cols:
+            conn.execute(
+                "ALTER TABLE ingredients ADD COLUMN unit_cost REAL NOT NULL DEFAULT 0"
+            )
+
         rows = conn.execute(
             """
             WITH latest_cost AS (
@@ -1108,15 +1067,23 @@ def render_product_cost_tab(get_conn):
             recipe_cost AS (
                 SELECT
                     ri.product_id,
-                    SUM(ri.quantity_used * COALESCE(lc.unit_cost, 0)) AS ingredient_cost,
+                    SUM(
+                        ri.quantity_used * COALESCE(
+                            lc.unit_cost,
+                            NULLIF(i.unit_cost, 0),
+                            0
+                        )
+                    ) AS ingredient_cost,
                     COUNT(*) AS recipe_count,
                     SUM(
                         CASE
-                            WHEN lc.ingredient_id IS NULL THEN 1
+                            WHEN COALESCE(lc.unit_cost, NULLIF(i.unit_cost, 0), 0) <= 0 THEN 1
                             ELSE 0
                         END
                     ) AS missing_cost_count
                 FROM recipe_items ri
+                JOIN ingredients i
+                    ON i.ingredient_id = ri.ingredient_id
                 LEFT JOIN latest_cost lc
                     ON lc.ingredient_id = ri.ingredient_id
                     AND lc.rn = 1
@@ -1141,19 +1108,20 @@ def render_product_cost_tab(get_conn):
             """
         ).fetchall()
 
-        # Get ingredient names without any received purchase cost.
         missing_ingredients = conn.execute(
             """
             SELECT DISTINCT
                 i.ingredient_name
             FROM ingredients i
-            WHERE NOT EXISTS (
+            WHERE COALESCE(i.unit_cost, 0) <= 0
+            AND NOT EXISTS (
                 SELECT 1
                 FROM purchase_items pi
                 JOIN purchases pu
-                    ON pu.purchase_id=pi.purchase_id
-                WHERE pi.ingredient_id=i.ingredient_id
-                AND pu.status='Received'
+                    ON pu.purchase_id = pi.purchase_id
+                WHERE pi.ingredient_id = i.ingredient_id
+                AND pu.status = 'Received'
+                AND pi.unit_cost > 0
             )
             ORDER BY i.ingredient_name
             """
@@ -1184,14 +1152,13 @@ def render_product_cost_tab(get_conn):
         lambda row: (
             "No recipe"
             if row["recipe_count"] == 0
-            else "Missing purchase cost"
+            else "Missing unit price"
             if row["missing_cost_count"] > 0
             else "Complete"
         ),
         axis=1
     )
 
-    # Summary metrics
     m1, m2, m3 = st.columns(3)
 
     m1.metric("Products Shown", len(df))
@@ -1252,7 +1219,7 @@ def render_product_cost_tab(get_conn):
     if not incomplete.empty:
         st.warning(
             f"{len(incomplete)} product(s) have incomplete cost information. "
-            "Check their recipes or record a received purchase for each ingredient."
+            "Check their recipes or set a unit price for each ingredient in Inventory."
         )
 
         st.dataframe(
@@ -1261,7 +1228,7 @@ def render_product_cost_tab(get_conn):
             ].rename(columns={
                 "product_name": "Product",
                 "recipe_count": "Recipe Ingredients",
-                "missing_cost_count": "Ingredients Missing Purchase Cost",
+                "missing_cost_count": "Ingredients Missing Unit Price",
                 "cost_status": "Status"
             }),
             use_container_width=True,
@@ -1269,7 +1236,7 @@ def render_product_cost_tab(get_conn):
         )
 
     if missing_ingredients:
-        with st.expander("Ingredients without received purchase costs"):
+        with st.expander("Ingredients with ₱0.00 unit price"):
             st.write(
                 ", ".join(
                     row["ingredient_name"]

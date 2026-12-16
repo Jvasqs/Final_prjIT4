@@ -1,4 +1,3 @@
-
 import streamlit as st
 
 from database import verify_user
@@ -7,7 +6,7 @@ from database import verify_user
 THEME = {
     "page_bg": "#ffe4c4",
     "card_bg_url": "https://i.pinimg.com/1200x/2c/74/bd/2c74bde9bbea6d84d5ee1aab1cf1d066.jpg",
-    "card_overlay": "rgba(25, 14, 8, 0.48)",
+    "card_overlay": "rgba(25, 14, 8, 0.58)",
     "pattern_size": "380px auto",
     "inner_bg": "#FFFDF9",
     "input_bg": "#F5EBE0",
@@ -30,7 +29,8 @@ def show_login():
         background-color: {THEME["page_bg"]} !important;
     }}
 
-    .st-key-outer_card {{
+    .st-key-outer_card,
+    div[data-testid="stVerticalBlockBorderWrapper"].st-key-outer_card {{
         background: {card_bg_css} !important;
         background-size: {THEME["pattern_size"]} !important;
         background-repeat: repeat !important;
@@ -43,8 +43,19 @@ def show_login():
         margin: 1.5rem auto;
     }}
 
+    .st-key-outer_card > div {{
+        background: transparent !important;
+        background-color: transparent !important;
+    }}
+
+    .stApp .split-left,
+    .stApp .split-left h1,
+    .stApp .split-left h1 span {{
+        color: #FFFFFF !important;
+        -webkit-text-fill-color: #FFFFFF !important;
+    }}
+
     .split-left {{
-        color: #fff;
         padding: 16px;
         min-height: 330px;
         display: flex;
@@ -52,24 +63,24 @@ def show_login():
         justify-content: center;
     }}
 
-    .split-left h1 {{
-        color: #fff !important;
-        font-size: 36px;
-        font-weight: 800;
-        line-height: 1.15;
-        margin: 14px 0 8px 0;
-        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+    .stApp .split-left h1 {{
+        font-size: 36px !important;
+        font-weight: 800 !important;
+        line-height: 1.15 !important;
+        margin: 14px 0 8px 0 !important;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85) !important;
     }}
 
-    .split-left p {{
+    .stApp .split-left p {{
         color: #FFE4C4 !important;
-        font-size: 14px;
-        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+        -webkit-text-fill-color: #FFE4C4 !important;
+        font-size: 14px !important;
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85) !important;
     }}
 
     .split-badge {{
-        background: rgba(139, 69, 19, 0.9);
-        color: #FFE4C4;
+        background: rgba(139, 69, 19, 0.92);
+        color: #FFE4C4 !important;
         padding: 6px 14px;
         border-radius: 20px;
         width: fit-content;
@@ -78,8 +89,10 @@ def show_login():
         letter-spacing: 1.2px;
     }}
 
-    .st-key-inner_card {{
+    .st-key-inner_card,
+    div[data-testid="stVerticalBlockBorderWrapper"].st-key-inner_card {{
         background: {THEME["inner_bg"]} !important;
+        background-color: {THEME["inner_bg"]} !important;
         border: 1px solid #E6CCB2 !important;
         border-radius: 18px !important;
         box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35) !important;
@@ -153,12 +166,12 @@ def show_login():
             st.markdown("""
             <div class="split-left">
                 <div class="split-badge">☕ SPECIALTY COFFEE & POS</div>
-                <h1>
+                <h1 style="color: #FFFFFF !important;">
                     WELCOME<br>
-                    <span style="font-size:24px; font-weight:600;">to</span><br>
+                    <span style="font-size:24px; font-weight:600; color: #FFFFFF !important;">to</span><br>
                     CALM BREW
                 </h1>
-                <p>
+                <p style="color: #FFE4C4 !important;">
                     Crafted for coffee lovers and creative minds.
                     Sign in to manage orders and menu items.
                 </p>

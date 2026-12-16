@@ -452,20 +452,19 @@ div[data-testid="stVerticalBlock"] {
    WHITE OUTER CARDS - ADMIN DASHBOARD
    ============================================================================ */
 
-/* Main bordered containers */
-div[data-testid="stVerticalBlockBorderWrapper"] {
+iv[data-testid="stVerticalBlockBorderWrapper"],
+div[data-testid="stContainer"][border="true"],
+[data-testid="stVerticalBlock"] > div[style*="border"] {
     background-color: #FFFFFF !important;
     background: #FFFFFF !important;
-    border: 1px solid #E6CCB2 !important;
+    border: 1.5px solid #E6CCB2 !important;
     border-radius: 18px !important;
     padding: 20px 22px !important;
     box-shadow: 0 5px 16px rgba(44, 30, 22, 0.08) !important;
 }
 
-/* Inner container surface */
 div[data-testid="stVerticalBlockBorderWrapper"] > div {
-    background-color: #FFFFFF !important;
-    border-radius: 16px !important;
+    background-color: transparent !important;
 }
 
 /* Keep metric cards white */
@@ -480,5 +479,4 @@ div[data-testid="stMetric"] {
 .stApp {
     background-color: #ffe4c4 !important;
 }
-
 }
