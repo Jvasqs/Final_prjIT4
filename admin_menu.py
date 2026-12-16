@@ -248,7 +248,12 @@ def _render_category_panel(current_user_id, get_conn, log_activity):
                 except sqlite3.IntegrityError:
                     st.error("That category name is already used.")
 
-    with st.expander("Remove Empty Category"):
+    with st.expander("Remove Category"):
+        st.caption(
+            "Removing a category also removes its products. Products that "
+            "already have sales are hidden so your sales history stays correct."
+        )
+
         for row in rows:
             c_left, c_right = st.columns([4, 1], vertical_alignment="center")
             c_left.write(
@@ -257,27 +262,39 @@ def _render_category_panel(current_user_id, get_conn, log_activity):
 
             with get_conn() as conn:
                 count = conn.execute(
-                    "SELECT COUNT(*) FROM products WHERE category_id=?",
+                    "SELECT COUNT(*) FROM products "
+                    "WHERE category_id=? AND COALESCE(is_deleted, 0)=0",
                     (row["category_id"],)
                 ).fetchone()[0]
 
+            confirmed = False
+
             if count:
-                c_right.caption(f"{count} product(s)")
-            elif c_right.button(
-                "Remove",
-                key=f"remove_category_{row['category_id']}",
-                use_container_width=True
-            ):
-                with get_conn() as conn:
-                    conn.execute(
-                        "DELETE FROM categories WHERE category_id=?",
-                        (row["category_id"],)
+                with c_right.popover("Remove", use_container_width=True):
+                    st.warning(
+                        f"This will also remove {count} product(s) "
+                        f'in "{row["category_name"]}".'
                     )
+                    confirmed = st.button(
+                        "Confirm Remove",
+                        key=f"confirm_remove_category_{row['category_id']}",
+                        type="primary",
+                        use_container_width=True
+                    )
+            else:
+                confirmed = c_right.button(
+                    "Remove",
+                    key=f"remove_category_{row['category_id']}",
+                    use_container_width=True
+                )
+
+            if confirmed:
+                _remove_category(get_conn, row["category_id"])
 
                 log_activity(
                     current_user_id,
                     "Removed Category",
-                    row["category_name"]
+                    f'{row["category_name"]} ({count} product(s))'
                 )
                 _flash("Category removed.")
 
@@ -455,6 +472,62 @@ def _delete_product(get_conn, product_id):
                 "DELETE FROM products WHERE product_id=?",
                 (product_id,)
             )
+
+
+def _remove_category(get_conn, category_id):
+    """Remove a category together with its products.
+
+    Products that were never sold are deleted. Products that already appear
+    in past orders are hidden (soft-deleted) and moved to the hidden
+    'Archived' category so sales history stays intact.
+    """
+    with get_conn() as conn:
+        product_ids = [
+            r[0] for r in conn.execute(
+                "SELECT product_id FROM products WHERE category_id=?",
+                (category_id,)
+            ).fetchall()
+        ]
+
+    for pid in product_ids:
+        _delete_product(get_conn, pid)
+        try:
+            with get_conn() as conn:
+                conn.execute(
+                    "DELETE FROM product_sizes WHERE product_id=? "
+                    "AND NOT EXISTS "
+                    "(SELECT 1 FROM products WHERE product_id=?)",
+                    (pid, pid)
+                )
+        except sqlite3.OperationalError:
+            pass
+
+    with get_conn() as conn:
+        left = conn.execute(
+            "SELECT COUNT(*) FROM products WHERE category_id=?",
+            (category_id,)
+        ).fetchone()[0]
+
+        if left:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO categories
+                (category_name, description, main_category)
+                VALUES ('Archived', 'Hidden category for removed items', 'Pastries')
+                """
+            )
+            archived_id = conn.execute(
+                "SELECT category_id FROM categories WHERE category_name='Archived'"
+            ).fetchone()[0]
+            conn.execute(
+                "UPDATE products SET category_id=? WHERE category_id=?",
+                (archived_id, category_id)
+            )
+
+        conn.execute(
+            "DELETE FROM categories WHERE category_id=?",
+            (category_id,)
+        )
 
 
 # ==========================================================

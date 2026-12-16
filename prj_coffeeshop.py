@@ -1,4 +1,5 @@
 import base64
+import secrets
 from pathlib import Path
 import sqlite3
 import streamlit as st
@@ -34,6 +35,19 @@ def _setup_database():
             except sqlite3.OperationalError:
                 pass
 
+        # login sessions that survive a browser refresh
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                token      TEXT PRIMARY KEY,
+                user_id    INTEGER NOT NULL,
+                username   TEXT,
+                role       TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+
 
 _setup_database()
 
@@ -48,10 +62,93 @@ st.session_state.setdefault("cart", {})
 
 
 # ============================================================================
-# 3. LOGOUT
+# 3. PERSISTENT LOGIN / PAGE (survives browser refresh)
 # ============================================================================
 
+SESSION_HOURS = 12
+VALID_PAGES = {"HOME", "LOGIN", "DASHBOARD"}
+
+
+def _create_auth_token():
+    token = secrets.token_urlsafe(24)
+    with get_connection() as conn:
+        conn.execute(
+            "DELETE FROM auth_sessions "
+            "WHERE created_at < datetime('now', ?)",
+            (f"-{SESSION_HOURS} hours",),
+        )
+        conn.execute(
+            "INSERT INTO auth_sessions (token, user_id, username, role) "
+            "VALUES (?, ?, ?, ?)",
+            (
+                token,
+                st.session_state.get("user_id"),
+                st.session_state.get("username"),
+                st.session_state.get("role"),
+            ),
+        )
+    return token
+
+
+def _delete_auth_token(token):
+    if not token:
+        return
+    with get_connection() as conn:
+        conn.execute("DELETE FROM auth_sessions WHERE token = ?", (token,))
+
+
+def _restore_session_from_url():
+    """After a refresh, bring back the login and page from the URL."""
+    if st.session_state.get("_restore_done"):
+        return
+    st.session_state["_restore_done"] = True
+
+    token = st.query_params.get("s")
+    if token and not st.session_state.get("logged_in"):
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT user_id, username, role FROM auth_sessions "
+                "WHERE token = ? AND created_at >= datetime('now', ?)",
+                (token, f"-{SESSION_HOURS} hours"),
+            ).fetchone()
+        if row:
+            st.session_state.update(
+                logged_in=True,
+                user_id=row[0],
+                username=row[1],
+                role=row[2],
+                auth_token=token,
+            )
+        else:
+            st.query_params.pop("s", None)
+
+    url_page = str(st.query_params.get("page", "")).upper()
+    if url_page in VALID_PAGES:
+        st.session_state["page"] = url_page
+
+
+def _sync_url_state():
+    """Keep ?s=<token>&page=<PAGE> in the URL in step with the session."""
+    logged_in = st.session_state.get("logged_in", False)
+
+    # user just logged in (login.py sets logged_in) -> issue a token
+    if logged_in and not st.session_state.get("auth_token"):
+        st.session_state["auth_token"] = _create_auth_token()
+
+    if logged_in:
+        if st.query_params.get("s") != st.session_state["auth_token"]:
+            st.query_params["s"] = st.session_state["auth_token"]
+    elif "s" in st.query_params:
+        del st.query_params["s"]
+
+    page = st.session_state.get("page", "HOME")
+    if st.query_params.get("page") != page:
+        st.query_params["page"] = page
+
+
 def logout():
+    _delete_auth_token(st.session_state.get("auth_token"))
+
     keys_to_clear = [
         "logged_in",
         "user_id",
@@ -59,6 +156,7 @@ def logout():
         "role",
         "cart",
         "last_receipt",
+        "auth_token",
     ]
 
     for key in keys_to_clear:
@@ -66,6 +164,7 @@ def logout():
 
     st.session_state["logged_in"] = False
     st.session_state["page"] = "HOME"
+    st.query_params.clear()
 
     st.rerun()
 
@@ -217,8 +316,10 @@ def _render_navbar():
 # ============================================================================
 
 def main():
+    _restore_session_from_url()
     _load_stylesheet()
     _render_navbar()
+    _sync_url_state()
 
     page = st.session_state.get("page", "HOME")
     user_id = st.session_state.get("user_id")
@@ -234,6 +335,7 @@ def main():
     if page == "DASHBOARD":
         if not logged_in or role != "admin":
             st.session_state["page"] = "HOME"
+            st.query_params["page"] = "HOME"
             st.rerun()
             return
 

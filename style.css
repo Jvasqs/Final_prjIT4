@@ -17,7 +17,7 @@ div[data-testid="collapsedControl"] {
 
 .stApp {
     overflow-x: hidden;
-    background-color: #ffe4c4 !important;
+    background-color: #FFEBD2 !important;
 }
 
 /* ============================================================================
@@ -189,8 +189,8 @@ ul[data-baseweb="menu"] li {
    ============================================================================ */
 
 div[data-testid="stVerticalBlockBorderWrapper"] {
-    background-color: #d4925b !important;
-    border: 1px solid #E6CCB2 !important;
+    background-color: #FFF6EA !important;
+    border: 1.5px solid #E6CCB2 !important;
     border-radius: 18px !important;
     padding: 18px 20px !important;
     box-shadow: 0 5px 16px rgba(44, 30, 22, 0.06) !important;
@@ -212,7 +212,7 @@ div[data-testid="stVerticalBlockBorderWrapper"] h4 {
     margin-bottom: 10px;
     transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
-z
+
 .product-card:hover {
     transform: translateY(-2px);
     box-shadow: 0 8px 18px rgba(44, 30, 22, 0.12);
@@ -447,36 +447,88 @@ div[data-testid="stVerticalBlock"] {
         min-height: 90px !important;
         padding: 12px !important;
     }
+}
 
 /* ============================================================================
-   WHITE OUTER CARDS - ADMIN DASHBOARD
+   15. FINAL OVERRIDES (top level - must stay outside any @media block)
    ============================================================================ */
 
-iv[data-testid="stVerticalBlockBorderWrapper"],
-div[data-testid="stContainer"][border="true"],
-[data-testid="stVerticalBlock"] > div[style*="border"] {
-    background-color: #FFFFFF !important;
-    background: #FFFFFF !important;
+/* lighter brown page background (all Streamlit wrappers) */
+.stApp,
+[data-testid="stAppViewContainer"],
+[data-testid="stMain"] {
+    background-color: #FFEBD2 !important;
+}
+
+/* cards: light, readable surface */
+div[data-testid="stVerticalBlockBorderWrapper"],
+div[data-testid="stContainer"][border="true"] {
+    background-color: #FFF6EA !important;
     border: 1.5px solid #E6CCB2 !important;
     border-radius: 18px !important;
-    padding: 20px 22px !important;
     box-shadow: 0 5px 16px rgba(44, 30, 22, 0.08) !important;
 }
 
+/* inner wrappers must not paint a second background */
 div[data-testid="stVerticalBlockBorderWrapper"] > div {
     background-color: transparent !important;
 }
 
-/* Keep metric cards white */
-div[data-testid="stMetric"] {
-    background-color: #FFFFFF !important;
-    border: 1px solid #E6CCB2 !important;
-    border-radius: 14px !important;
-    box-shadow: 0 3px 10px rgba(44, 30, 22, 0.05) !important;
+div[data-testid="stMetric"],
+div[data-testid="stExpander"] {
+    background-color: #FFF6EA !important;
 }
 
-/* Keep the original beige page background */
-.stApp {
-    background-color: #ffe4c4 !important;
+/* text visibility: no faded/translucent text, dark readable colours */
+.stApp [data-testid="stMarkdownContainer"] p,
+.stApp [data-testid="stMarkdownContainer"] li,
+.stApp [data-testid="stMarkdownContainer"] span,
+.stApp [data-testid="stText"],
+.stApp [data-testid="stWidgetLabel"] p,
+.stApp [data-testid="stRadio"] label p,
+.stApp [data-testid="stCheckbox"] label p,
+.stApp [data-testid="stExpander"] summary p,
+.stApp [data-testid="stExpander"] summary span {
+    color: #2C1E16 !important;
+    opacity: 1 !important;
 }
+
+.stApp [data-testid="stCaptionContainer"],
+.stApp [data-testid="stCaptionContainer"] p,
+.stApp small {
+    color: #6F4E37 !important;
+    opacity: 1 !important;
+}
+
+button[data-baseweb="tab"] p {
+    color: #5E3023 !important;
+    opacity: 1 !important;
+}
+
+button[data-baseweb="tab"][aria-selected="true"] p {
+    color: #8B4513 !important;
+}
+
+/* keep text readable on buttons: selected/hover states win over generic span rule */
+div[data-testid="stButton"] > button[kind="primary"] *,
+button[kind="primary"] * {
+    color: #FFFFFF !important;
+}
+
+div[data-testid="stButton"] > button:hover *,
+button[kind="secondary"]:hover * {
+    color: #FFFDF9 !important;
+}
+
+/* dropdown popovers render in a portal outside .stApp */
+div[data-baseweb="popover"] ul,
+div[data-baseweb="popover"] li,
+div[data-baseweb="popover"] li * {
+    background-color: #FFFDF9 !important;
+    color: #2C1E16 !important;
+}
+
+div[data-baseweb="popover"] li:hover,
+div[data-baseweb="popover"] li[aria-selected="true"] {
+    background-color: #F5EBE0 !important;
 }
